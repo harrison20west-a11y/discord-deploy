@@ -1,0 +1,153 @@
+version: '3.9'
+
+services:
+  # ── Databases ────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: botforge
+      POSTGRES_USER: botforge
+      POSTGRES_PASSWORD: localdevpassword
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+
+  # ── Object Storage (MinIO as local S3) ────────────────────────────────────
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: botforge
+      MINIO_ROOT_PASSWORD: localdevpassword
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+
+  # ── Observability ─────────────────────────────────────────────────────────
+  loki:
+    image: grafana/loki:2.9.0
+    restart: unless-stopped
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - loki_data:/loki
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.retention.time=30d'
+
+  grafana:
+    image: grafana/grafana:11.0.0
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - loki
+      - prometheus
+
+  # ── API ───────────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    environment:
+      DATABASE_URL: postgresql://botforge:localdevpassword@postgres:5432/botforge
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: dev-jwt-secret-change-in-production-32chars
+      ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000001
+      LOKI_URL: http://loki:3100
+      PROMETHEUS_URL: http://prometheus:9090
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: botforge
+      S3_SECRET_KEY: localdevpassword
+      S3_BUCKET: botforge-uploads
+      FRONTEND_URL: http://localhost:3000
+      FRONTEND_URLS: http://localhost:3000
+      STRIPE_SECRET_KEY: sk_test_placeholder
+      STRIPE_WEBHOOK_SECRET: whsec_placeholder
+      NODE_ENV: development
+      K8S_IN_CLUSTER: "false"
+    depends_on:
+      - postgres
+      - redis
+      - minio
+    volumes:
+      - ~/.kube:/home/node/.kube:ro
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://botforge:localdevpassword@postgres:5432/botforge
+      REDIS_URL: redis://redis:6379
+      ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000001
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: botforge
+      S3_SECRET_KEY: localdevpassword
+      S3_BUCKET: botforge-uploads
+      K8S_IN_CLUSTER: "false"
+      RUN_WORKER: "true"
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ~/.kube:/home/node/.kube:ro
+
+  # ── Frontend ─────────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:4000
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  loki_data:
+  prometheus_data:
+  grafana_data:

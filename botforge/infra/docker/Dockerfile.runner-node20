@@ -1,0 +1,27 @@
+# Bot Runner Base Image — Node.js 20
+# Build: docker build -t botforge/runner-node20:latest -f Dockerfile.runner-node20 .
+# Push:  docker push botforge/runner-node20:latest
+
+FROM node:20-alpine
+
+# Runtime dependencies
+RUN apk add --no-cache curl tini
+
+# Create non-root user for security
+RUN addgroup -g 1000 botuser && adduser -u 1000 -G botuser -s /bin/sh -D botuser
+
+# Working dir where bot code lives (mounted via PVC)
+WORKDIR /app
+RUN chown botuser:botuser /app
+
+# Tiny entrypoint script injected by BotForge
+COPY --chown=botuser:botuser runner-entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+# Expose metrics port (scraped by Prometheus)
+EXPOSE 8080 9090
+
+USER botuser
+
+# tini as PID 1 ensures proper signal handling (SIGTERM → graceful shutdown)
+ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/entrypoint.sh"]

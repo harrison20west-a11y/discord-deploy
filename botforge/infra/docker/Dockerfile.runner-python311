@@ -1,0 +1,22 @@
+# Bot Runner Base Image — Python 3.11
+# Build: docker build -t botforge/runner-python311:latest -f Dockerfile.runner-python311 .
+
+FROM python:3.11-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl tini && rm -rf /var/lib/apt/lists/*
+
+RUN groupadd -g 1000 botuser && useradd -u 1000 -g botuser -m -s /bin/sh botuser
+
+WORKDIR /app
+RUN chown botuser:botuser /app
+
+COPY --chown=botuser:botuser runner-entrypoint-python.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+# Pre-install common Discord libraries so bots start faster
+RUN pip install --no-cache-dir discord.py==2.3.2 nextcord==2.6.0 py-cord==2.4.1 aiohttp python-dotenv
+
+EXPOSE 8080 9090
+USER botuser
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]

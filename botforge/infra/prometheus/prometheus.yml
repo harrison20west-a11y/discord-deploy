@@ -1,0 +1,30 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  # BotForge API metrics
+  - job_name: 'botforge-api'
+    static_configs:
+      - targets: ['api:4000']
+    metrics_path: '/metrics'
+
+  # Kubernetes pod metrics (via kube-state-metrics)
+  - job_name: 'kube-state-metrics'
+    static_configs:
+      - targets: ['kube-state-metrics:8080']
+
+  # Node exporter for host metrics
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['node-exporter:9100']
+
+  # cAdvisor for container metrics (bot resource usage)
+  - job_name: 'cadvisor'
+    static_configs:
+      - targets: ['cadvisor:8080']
+    metric_relabel_configs:
+      # Only keep botforge-managed containers
+      - source_labels: [container_label_managed_by]
+        regex: botforge
+        action: keep

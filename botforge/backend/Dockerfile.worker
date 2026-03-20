@@ -1,0 +1,11 @@
+FROM node:20-alpine
+WORKDIR /app
+RUN apk add --no-cache unzip python3 make g++ curl
+
+COPY package*.json ./
+RUN npm ci --only=production
+
+COPY src ./src
+
+# Workers entry: runs deploy queue + status watcher
+CMD ["sh", "-c", "node src/workers/deploy-queue.js & node src/workers/status-watcher.js & wait"]

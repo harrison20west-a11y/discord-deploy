@@ -1,0 +1,238 @@
+---
+# BotForge API Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: botforge-api
+  namespace: botforge-system
+  labels:
+    app: botforge-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: botforge-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: botforge-api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "4000"
+    spec:
+      serviceAccountName: botforge-api
+      containers:
+        - name: api
+          image: your-registry/botforge-api:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 4000
+          envFrom:
+            - secretRef:
+                name: botforge-api-secrets
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 4000
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 4000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: botforge-api
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: botforge-api
+  namespace: botforge-system
+spec:
+  selector:
+    app: botforge-api
+  ports:
+    - port: 4000
+      targetPort: 4000
+
+---
+# Worker Deployment (deploy queue + status watcher)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: botforge-worker
+  namespace: botforge-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: botforge-worker
+  template:
+    metadata:
+      labels:
+        app: botforge-worker
+    spec:
+      serviceAccountName: botforge-api
+      containers:
+        - name: worker
+          image: your-registry/botforge-worker:latest
+          imagePullPolicy: Always
+          envFrom:
+            - secretRef:
+                name: botforge-api-secrets
+          env:
+            - name: RUN_WORKER
+              value: "true"
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+
+---
+# Frontend Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: botforge-frontend
+  namespace: botforge-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: botforge-frontend
+  template:
+    metadata:
+      labels:
+        app: botforge-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: your-registry/botforge-frontend:latest
+          ports:
+            - containerPort: 3000
+          env:
+            - name: NEXT_PUBLIC_API_URL
+              value: "https://api.botforge.io"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: botforge-frontend
+  namespace: botforge-system
+spec:
+  selector:
+    app: botforge-frontend
+  ports:
+    - port: 3000
+      targetPort: 3000
+
+---
+# Ingress (nginx ingress controller assumed)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: botforge-ingress
+  namespace: botforge-system
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - botforge.io
+        - www.botforge.io
+        - api.botforge.io
+      secretName: botforge-tls
+  rules:
+    - host: botforge.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: botforge-frontend
+                port:
+                  number: 3000
+    - host: www.botforge.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: botforge-frontend
+                port:
+                  number: 3000
+    - host: api.botforge.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: botforge-api
+                port:
+                  number: 4000
+
+---
+# Secret template (fill in values, apply with: kubectl apply -f secrets.yaml)
+# DO NOT commit the filled version to git
+apiVersion: v1
+kind: Secret
+metadata:
+  name: botforge-api-secrets
+  namespace: botforge-system
+type: Opaque
+stringData:
+  DATABASE_URL: "postgresql://botforge:CHANGE_ME@postgres:5432/botforge"
+  REDIS_URL: "redis://redis:6379"
+  JWT_SECRET: "GENERATE_WITH_openssl_rand_hex_32"
+  ENCRYPTION_KEY: "GENERATE_WITH_openssl_rand_hex_32"
+  STRIPE_SECRET_KEY: "sk_live_..."
+  STRIPE_WEBHOOK_SECRET: "whsec_..."
+  STRIPE_PRICE_HOBBY: "price_..."
+  STRIPE_PRICE_PRO: "price_..."
+  STRIPE_PRICE_BUSINESS: "price_..."
+  S3_ENDPOINT: "https://YOUR_ACCOUNT.r2.cloudflarestorage.com"
+  S3_REGION: "auto"
+  S3_ACCESS_KEY: "..."
+  S3_SECRET_KEY: "..."
+  S3_BUCKET: "botforge-uploads"
+  LOKI_URL: "http://loki:3100"
+  PROMETHEUS_URL: "http://prometheus:9090"
+  FRONTEND_URL: "https://botforge.io"
+  FRONTEND_URLS: "https://botforge.io,https://www.botforge.io"

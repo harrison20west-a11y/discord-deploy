@@ -1,0 +1,82 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --font-inter: 'Inter', sans-serif;
+    --font-jetbrains: 'JetBrains Mono', monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    background-color: #0d0f14;
+    color: #e2e8f0;
+    font-family: var(--font-inter), system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #12151c; }
+  ::-webkit-scrollbar-thumb { background: #252b3b; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #3d4455; }
+
+  ::selection { background: rgba(61,110,247,0.3); }
+}
+
+@layer components {
+  .card {
+    @apply bg-surface-1 border border-surface-3 rounded-xl;
+  }
+
+  .btn-primary {
+    @apply bg-brand-600 hover:bg-brand-500 text-white font-medium px-4 py-2 rounded-lg
+           transition-all duration-150 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply bg-surface-3 hover:bg-surface-4 text-slate-200 font-medium px-4 py-2 rounded-lg
+           border border-surface-4 transition-all duration-150 active:scale-95;
+  }
+
+  .btn-danger {
+    @apply bg-red-600/20 hover:bg-red-600/30 text-red-400 border border-red-600/30
+           font-medium px-4 py-2 rounded-lg transition-all duration-150;
+  }
+
+  .input {
+    @apply bg-surface-2 border border-surface-4 text-slate-100 rounded-lg px-3 py-2
+           placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50
+           focus:border-brand-500 transition-all w-full;
+  }
+
+  .label {
+    @apply text-sm font-medium text-slate-400 mb-1 block;
+  }
+
+  .status-dot {
+    @apply w-2 h-2 rounded-full inline-block flex-shrink-0;
+  }
+
+  .status-running  { @apply bg-accent-green shadow-[0_0_8px_rgba(34,197,94,0.5)] animate-pulse-slow; }
+  .status-stopped  { @apply bg-slate-500; }
+  .status-starting { @apply bg-accent-yellow animate-pulse; }
+  .status-crashed  { @apply bg-accent-red shadow-[0_0_8px_rgba(239,68,68,0.5)]; }
+  .status-error    { @apply bg-accent-red; }
+  .status-deploying { @apply bg-accent-blue animate-pulse; }
+}
+
+/* Log terminal styling */
+.log-line {
+  font-family: var(--font-jetbrains), monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.log-error   { color: #f87171; }
+.log-warn    { color: #fbbf24; }
+.log-info    { color: #94a3b8; }
+.log-success { color: #4ade80; }

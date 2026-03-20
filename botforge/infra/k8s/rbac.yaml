@@ -1,0 +1,102 @@
+---
+# Namespace for BotForge platform components
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: botforge-system
+  labels:
+    managed-by: botforge
+    type: platform
+
+---
+# ServiceAccount for the BotForge API (needs to manage user namespaces/deployments)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: botforge-api
+  namespace: botforge-system
+
+---
+# ClusterRole: allows BotForge API to manage bot namespaces and deployments
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: botforge-controller
+rules:
+  # Namespaces: create/read user namespaces
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "create", "delete"]
+
+  # Deployments: full CRUD for bot deployments
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "create", "update", "patch", "delete", "watch"]
+
+  # Pods: read pod status, exec for debugging
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "pods/exec", "pods/status"]
+    verbs: ["get", "list", "watch", "delete"]
+
+  # PVCs: create/delete storage for bots
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "create", "delete"]
+
+  # ConfigMaps / Secrets: inject env vars
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+
+  # Services: expose bot health endpoints internally
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "create", "delete"]
+
+  # NetworkPolicies: isolate bot pods
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "create", "delete"]
+
+  # Events: read cluster events for status
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+
+  # ResourceQuotas: enforce per-namespace resource limits
+  - apiGroups: [""]
+    resources: ["resourcequotas", "limitranges"]
+    verbs: ["get", "list", "create", "update", "delete"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: botforge-controller
+subjects:
+  - kind: ServiceAccount
+    name: botforge-api
+    namespace: botforge-system
+roleRef:
+  kind: ClusterRole
+  name: botforge-controller
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ResourceQuota template applied to each user namespace
+# Applied programmatically by BotRunnerService.ensureNamespace()
+# Shown here as reference:
+#
+# apiVersion: v1
+# kind: ResourceQuota
+# metadata:
+#   name: user-quota
+#   namespace: bf-<user-id-prefix>
+# spec:
+#   hard:
+#     requests.cpu: "2"           # Total across all bots in namespace
+#     requests.memory: "4Gi"
+#     limits.cpu: "4"
+#     limits.memory: "8Gi"
+#     persistentvolumeclaims: "10"
+#     pods: "20"
